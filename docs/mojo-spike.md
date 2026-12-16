@@ -160,3 +160,38 @@ Differences from stable: the extension needs one more runtime library
 from the Mojo install, transitively. `dict_core` grows from 2.3 MB to 6.5 MB.
 Nightlies can be removed from the index; if the pinned build disappears the Vercel
 build warns and the app runs on Python. Bump the pin deliberately.
+
+## Bytes access via libpython (nightly)
+
+Neither 1.2.0 nor the nightly `CPython` wrapper has a bytes API (`PyBytes_*`
+missing), and `unsafe_as_py_object_ptr` became the field `PythonObject._obj_ptr`.
+The extension runs inside the interpreter, so `encode_entry` / `decode_entry` now
+call `PyBytes_Size`, `PyBytes_AsString`, `PyBytes_FromStringAndSize` and `memcpy`
+through `external_call` with pointers passed as `Int` addresses (the nightly stdlib
+no longer exports `UnsafePointer` under `std.memory`). This relies on the host
+interpreter exporting the C API symbols, which holds for CPython on Vercel and RWX.
+Mojo frees a `List` after its last use, so header buffers are kept alive past
+their `memcpy`; the first attempt read freed memory and produced garbage headers.
+
+Framing went from 0.04-0.23x to about parity (full nightly benchmark):
+
+| case | python us | mojo us | speedup |
+| --- | ---: | ---: | ---: |
+| hash_key 16 B | 1.12 | 0.20 | 5.71x |
+| hash_key 256 B | 14.14 | 0.48 | 29.64x |
+| hash_key 4096 B | 223.09 | 4.10 | 54.47x |
+| blob_path | 0.90 | 0.60 | 1.49x |
+| encode_entry 16 B | 0.08 | 0.12 | 0.66x |
+| decode_entry 16 B | 0.17 | 0.16 | 1.04x |
+| encode_entry 4096 B | 0.13 | 0.17 | 0.78x |
+| decode_entry 4096 B | 0.23 | 0.21 | 1.13x |
+| encode_entry 1048576 B | 17.34 | 17.41 | 1.00x |
+| decode_entry 1048576 B | 17.46 | 17.49 | 1.00x |
+| newest_wins 30 paths | 11.12 | 8.08 | 1.38x |
+| newest_wins 3000 paths | 1210.58 | 862.00 | 1.40x |
+| newest_wins 90000 paths | 55067.62 | 44967.42 | 1.22x |
+| is_expired | 0.04 | 0.06 | 0.61x |
+
+`decode_entry` is at or above parity (1.0-1.13x) and joins the Mojo set in `auto`;
+`encode_entry` (0.66-1.0x) and `is_expired` (0.6x) stay Python. Both are
+memcpy-bound or one integer compare, so there is nothing for Mojo to win.

@@ -5,8 +5,8 @@ where it measured faster, Python for the rest, and Python for everything when th
 extension is missing), ``mojo`` (every function in Mojo; fail loudly if unavailable) or
 ``python``. ``BACKEND`` reports the module loaded and ``IMPLEMENTATION`` maps each
 function to the backend it uses. Benchmarks (docs/mojo-spike.md): Mojo wins on hashing
-and listing resolution but loses on entry framing and TTL checks, where the
-interop cost exceeds the work. Mojo cannot call the Vercel SDK, so Blob and
+and listing resolution, ties on decoding, and loses on encoding and TTL checks, where
+the interop cost exceeds the work. Mojo cannot call the Vercel SDK, so Blob and
 Runtime Cache I/O stay in Python; only these pure functions have two implementations.
 """
 
@@ -19,7 +19,7 @@ INT63_MAX = _pure.INT63_MAX
 
 
 # Functions where Mojo beat Python in scripts/bench_dict_core.py.
-MOJO_WINS = frozenset({"hash_key", "blob_path", "newest_wins"})
+MOJO_WINS = frozenset({"hash_key", "blob_path", "decode_entry", "newest_wins"})
 FUNCTIONS = (
     "hash_key",
     "blob_path",

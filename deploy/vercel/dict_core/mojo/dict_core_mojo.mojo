@@ -1,6 +1,8 @@
 from std.python import Python, PythonObject
 from std.python.bindings import PythonModuleBuilder
 from std.os import abort
+from std.ffi import external_call
+from std.python._cpython import PyObjectPtr
 
 comptime FNV_OFFSET: UInt64 = 14695981039346656037
 comptime FNV_PRIME: UInt64 = 1099511628211
@@ -62,40 +64,53 @@ def blob_path(
     return PythonObject(s + _pad20(Int(py=saved_at_ns)) + ".bin")
 
 
+# Mojo's CPython wrapper has no bytes API, so call libpython directly (the extension is
+# loaded inside the interpreter, so these symbols resolve). Pointers travel as Int
+# addresses; List buffers are kept alive past their last memcpy on purpose.
 def encode_entry(saved_at_ns: PythonObject, payload: PythonObject) raises -> PythonObject:
     var v = Int(py=saved_at_ns)
-    var header = Python.list()
-    header.append(PythonObject(86))  # V
-    header.append(PythonObject(68))  # D
-    header.append(PythonObject(49))  # 1
-    header.append(PythonObject(0))
+    var p = payload._obj_ptr
+    var n = external_call["PyBytes_Size", Int](p)
+    var src = external_call["PyBytes_AsString", Int](p)
+    var out = external_call["PyBytes_FromStringAndSize", PyObjectPtr](0, n + 12)
+    var dst = external_call["PyBytes_AsString", Int](out)
+    var hdr = List[UInt8]()
+    hdr.append(86)  # V
+    hdr.append(68)  # D
+    hdr.append(49)  # 1
+    hdr.append(0)
     var shift = 56
     while shift >= 0:
-        header.append(PythonObject((v >> shift) & 255))
+        hdr.append(UInt8((v >> shift) & 255))
         shift -= 8
-    var builtins = Python.import_module("builtins")
-    return builtins.bytes(header) + payload
+    _ = external_call["memcpy", Int](dst, Int(hdr.unsafe_ptr()), 12)
+    _ = external_call["memcpy", Int](dst + 12, src, n)
+    _ = len(hdr)
+    return PythonObject(from_owned=out)
 
 
 def decode_entry(data: PythonObject) raises -> PythonObject:
-    var n = Int(py=len(data))
+    var p = data._obj_ptr
+    var n = external_call["PyBytes_Size", Int](p)
     if n < 12:
         raise Error("invalid entry")
-    if (
-        Int(py=data[0]) != 86
-        or Int(py=data[1]) != 68
-        or Int(py=data[2]) != 49
-        or Int(py=data[3]) != 0
-    ):
+    var src = external_call["PyBytes_AsString", Int](p)
+    var hdr = List[UInt8]()
+    for _ in range(12):
+        hdr.append(0)
+    _ = external_call["memcpy", Int](Int(hdr.unsafe_ptr()), src, 12)
+    if hdr[0] != 86 or hdr[1] != 68 or hdr[2] != 49 or hdr[3] != 0:
+        _ = len(hdr)
         raise Error("invalid entry")
-    if Int(py=data[4]) >= 128:
+    if hdr[4] >= 128:
+        _ = len(hdr)
         raise Error("saved_at out of range")
     var v = 0
     for i in range(4, 12):
-        v = (v << 8) | Int(py=data[i])
-    var builtins = Python.import_module("builtins")
-    var payload = data[builtins.slice(12, n)]
-    return Python.tuple(PythonObject(v), payload)
+        v = (v << 8) | Int(hdr[i])
+    _ = len(hdr)
+    var payload = external_call["PyBytes_FromStringAndSize", PyObjectPtr](src + 12, n - 12)
+    return Python.tuple(PythonObject(v), PythonObject(from_owned=payload))
 
 
 def _is_hex(b: Byte) -> Bool:
