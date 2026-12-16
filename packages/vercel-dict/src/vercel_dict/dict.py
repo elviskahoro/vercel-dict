@@ -1,4 +1,3 @@
-# ruff: noqa: INP001  # deploy script dir, not a package
 """A ``modal.Dict``-like store on Vercel primitives: Blob (durable) + Runtime Cache.
 
 Layout. Every ``put`` writes a new immutable blob
@@ -21,242 +20,24 @@ The pure-compute pieces live in ``dict_core`` (Mojo when built, Python otherwise
 """
 
 import base64
-import dataclasses
 import json
 import logging
-import os
 import re
 import time
-from collections.abc import Iterable, Iterator
-from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any, Literal, Protocol, cast
+from collections.abc import Iterator
+from typing import Any
 
-import dict_core
+from . import _core as dict_core
+from .cache import Cache, cache_from_env
+from .stores import BlobStore, store_from_env
 
 logger = logging.getLogger(__name__)
 
 PREFIX = "vercel-dict"
-CACHE_TAG = "vercel-dict"
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 _MAX_CACHE_BYTES = 1_500_000  # Runtime Cache drops items over 2 MB; stay under
 _NS_PER_S = 1_000_000_000
 _MISSING = object()
-
-
-@dataclasses.dataclass(frozen=True)
-class BlobInfo:
-    """One stored blob, as listed."""
-
-    pathname: str
-    uploaded_at: datetime
-
-
-class BlobStore(Protocol):
-    """The four blocking blob operations the Dict needs."""
-
-    def put(self, pathname: str, data: bytes) -> None:
-        """Store ``data`` at a new ``pathname``."""
-        ...
-
-    def get(self, pathname: str) -> bytes | None:
-        """Return the bytes at ``pathname``, or None if it does not exist."""
-        ...
-
-    def list(self, prefix: str) -> list[BlobInfo]:
-        """List blobs whose pathname starts with ``prefix``."""
-        ...
-
-    def delete(self, pathnames: Iterable[str]) -> None:
-        """Delete blobs; deleting a missing blob is not an error."""
-        ...
-
-
-class VercelBlobStore:
-    """``BlobStore`` on the Vercel Blob Python SDK (synchronous API)."""
-
-    def __init__(self, access: Literal["private", "public"] = "private") -> None:
-        """Create the store handle."""
-        from vercel.blob import sync as blob  # noqa: PLC0415  # optional dep
-
-        self._blob = blob
-        self._access = access
-
-    def put(self, pathname: str, data: bytes) -> None:
-        """Upload a new immutable blob."""
-        self._blob.put_blob(
-            pathname,
-            data,
-            access=self._access,
-            content_type="application/octet-stream",
-        )
-
-    def get(self, pathname: str) -> bytes | None:
-        """Download a blob, or None if missing."""
-        try:
-            return self._blob.get_blob(pathname, access=self._access).body
-        except self._blob.BlobNotFoundError:
-            return None
-
-    def list(self, prefix: str) -> list[BlobInfo]:
-        """List blobs under ``prefix``."""
-        return [
-            BlobInfo(item.pathname, item.uploaded_at)
-            for item in self._blob.query_blobs(prefix=prefix)
-        ]
-
-    def delete(self, pathnames: Iterable[str]) -> None:
-        """Delete blobs in batches of up to 1,000 (the SDK limit)."""
-        names = list(pathnames)
-        for start in range(0, len(names), 1000):
-            self._blob.delete_blob(names[start : start + 1000])
-
-
-class DirectoryBlobStore:
-    """``BlobStore`` on a local directory, for tests and offline development."""
-
-    def __init__(self, root: str | Path) -> None:
-        """Use ``root`` as the store."""
-        self._root = Path(root)
-        self.calls: list[str] = []
-
-    def put(self, pathname: str, data: bytes) -> None:
-        """Write a new file."""
-        self.calls.append("put")
-        path = self._root / pathname
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-
-    def get(self, pathname: str) -> bytes | None:
-        """Read a file, or None if missing."""
-        self.calls.append("get")
-        path = self._root / pathname
-        return path.read_bytes() if path.is_file() else None
-
-    def list(self, prefix: str) -> list[BlobInfo]:
-        """List files under ``prefix``."""
-        self.calls.append("list")
-        return [
-            BlobInfo(
-                path.relative_to(self._root).as_posix(),
-                datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
-            )
-            for path in sorted(self._root.rglob("*"))
-            if path.is_file()
-            and path.relative_to(self._root).as_posix().startswith(prefix)
-        ]
-
-    def delete(self, pathnames: Iterable[str]) -> None:
-        """Delete files, ignoring missing ones."""
-        self.calls.append("delete")
-        for pathname in pathnames:
-            (self._root / pathname).unlink(missing_ok=True)
-
-
-class Cache(Protocol):
-    """A best-effort cache of JSON values. It may forget anything at any time."""
-
-    def get(self, key: str) -> dict[str, Any] | None:
-        """Return the cached value, or None on a miss."""
-        ...
-
-    def set(self, key: str, value: dict[str, Any], ttl: int) -> None:
-        """Store ``value`` for ``ttl`` seconds."""
-        ...
-
-    def delete(self, key: str) -> None:
-        """Remove ``key``."""
-        ...
-
-
-class MemoryCache:
-    """``Cache`` in process memory, JSON round-tripped. Tests and offline."""
-
-    def __init__(self) -> None:
-        """Start empty."""
-        self.entries: dict[str, tuple[float, str]] = {}
-        self.calls: list[str] = []
-
-    def get(self, key: str) -> dict[str, Any] | None:
-        """Read an entry unless it expired."""
-        self.calls.append("get")
-        entry = self.entries.get(key)
-        if entry is None or entry[0] < time.time():
-            return None
-        return json.loads(entry[1])
-
-    def set(self, key: str, value: dict[str, Any], ttl: int) -> None:
-        """Write an entry."""
-        self.calls.append("set")
-        self.entries[key] = (time.time() + ttl, json.dumps(value))
-
-    def delete(self, key: str) -> None:
-        """Remove an entry."""
-        self.calls.append("delete")
-        self.entries.pop(key, None)
-
-
-class VercelRuntimeCache:
-    """``Cache`` on Vercel Runtime Cache (strict: no private in-memory fallback)."""
-
-    def __init__(self) -> None:
-        """Create the cache handle."""
-        from vercel.cache import RuntimeCache  # noqa: PLC0415  # optional dep
-
-        self._cache = RuntimeCache(strict=True)
-
-    def get(self, key: str) -> dict[str, Any] | None:
-        """Read an entry."""
-        value = self._cache.get(key)
-        return value if isinstance(value, dict) else None
-
-    def set(self, key: str, value: dict[str, Any], ttl: int) -> None:
-        """Write an entry with a TTL and the flush tag."""
-        self._cache.set(key, value, {"ttl": ttl, "tags": [CACHE_TAG]})
-
-    def delete(self, key: str) -> None:
-        """Remove an entry."""
-        self._cache.delete(key)
-
-
-def store_from_env() -> BlobStore:
-    """Pick a store from the environment.
-
-    ``VERCEL_DICT_LOCAL_DIR`` selects the directory store (tests, offline). Otherwise
-    Vercel Blob is used when ``BLOB_STORE_ID`` or ``BLOB_READ_WRITE_TOKEN`` is set;
-    ``BLOB_ACCESS`` ("private" by default) must match the store's access mode.
-    """
-    if local_dir := os.environ.get("VERCEL_DICT_LOCAL_DIR"):
-        return DirectoryBlobStore(local_dir)
-    if os.environ.get("BLOB_STORE_ID") or os.environ.get("BLOB_READ_WRITE_TOKEN"):
-        access = os.environ.get("BLOB_ACCESS", "private")
-        if access not in ("private", "public"):
-            msg = f"BLOB_ACCESS must be 'private' or 'public', got {access!r}"
-            raise ValueError(msg)
-        return VercelBlobStore(cast("Literal['private', 'public']", access))
-    msg = (
-        "No Blob store: set VERCEL_DICT_LOCAL_DIR, BLOB_STORE_ID "
-        "or BLOB_READ_WRITE_TOKEN"
-    )
-    raise RuntimeError(msg)
-
-
-def cache_from_env() -> Cache | None:
-    """Pick a cache from ``VERCEL_DICT_CACHE`` (``vercel``, ``memory`` or ``off``).
-
-    Defaults to ``vercel`` on Vercel (``VERCEL`` set) and ``off`` elsewhere.
-    """
-    mode = os.environ.get("VERCEL_DICT_CACHE") or (
-        "vercel" if os.environ.get("VERCEL") else "off"
-    )
-    if mode == "vercel":
-        return VercelRuntimeCache()
-    if mode == "memory":
-        return MemoryCache()
-    if mode == "off":
-        return None
-    msg = f"VERCEL_DICT_CACHE must be 'vercel', 'memory' or 'off', got {mode!r}"
-    raise ValueError(msg)
 
 
 class Dict:

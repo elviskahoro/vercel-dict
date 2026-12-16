@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the optional Mojo backend for dict_core into deploy/vercel/dict_core/.
+# Build the optional Mojo backend for dict_core into packages/vercel-dict/src/vercel_dict/_core/.
 # Needs network (pip). Output: _dict_core_mojo.so plus the three Mojo runtime
 # libraries, with RUNPATH rewritten to $ORIGIN so they resolve at runtime.
 set -euo pipefail
@@ -8,7 +8,7 @@ set -euo pipefail
 MOJO_VERSION="${MOJO_VERSION:-1.4.0.dev2026121505}"
 MOJO_INDEX="${MOJO_INDEX:-https://whl.modular.com/nightly/simple/}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${ROOT}/deploy/vercel/dict_core"
+OUT="${ROOT}/packages/vercel-dict/src/vercel_dict/_core"
 VENV="$(mktemp -d)/mojo-venv"
 python3 -m venv "${VENV}"
 "${VENV}/bin/pip" install -q --pre "mojo==${MOJO_VERSION}" patchelf \

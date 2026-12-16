@@ -1,4 +1,3 @@
-# ruff: noqa: INP001  # deploy script dir, not a package
 """A Reflex state manager keeping client state in Vercel Blob, behind Runtime Cache.
 
 Reflex ships three state managers: memory, disk and Redis. The disk manager already has
@@ -75,8 +74,7 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 from hashlib import md5
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.state import BaseState
@@ -84,10 +82,19 @@ from reflex.utils.misc import run_in_thread
 from typing_extensions import override
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
 
     from reflex.istate.manager.token import TOKEN_TYPE, BaseStateToken, StateToken
     from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .stores import (
+    BlobInfo,
+    BlobStore,
+    DirectoryBlobStore,
+    VercelBlobStore,
+    store_from_env,
+)
+
+__all__ = ["BlobInfo", "BlobStore", "DirectoryBlobStore", "VercelBlobStore"]
 
 logger = logging.getLogger(__name__)
 
@@ -100,115 +107,6 @@ _SNAPSHOT_MEMO_TTL = (
 _MAX_CACHE_BYTES = (
     1_500_000  # Runtime Cache items over 2 MB are not stored; stay well under
 )
-
-
-@dataclasses.dataclass(frozen=True)
-class BlobInfo:
-    """One stored blob, as listed."""
-
-    pathname: str
-    uploaded_at: datetime
-
-
-class BlobStore(Protocol):
-    """The four blob operations the state manager needs. All are blocking."""
-
-    def put(self, pathname: str, data: bytes) -> None:
-        """Store ``data`` at a new ``pathname``."""
-        ...
-
-    def get(self, pathname: str) -> bytes | None:
-        """Return the bytes at ``pathname``, or None if it does not exist."""
-        ...
-
-    def list(self, prefix: str) -> list[BlobInfo]:
-        """List blobs whose pathname starts with ``prefix``."""
-        ...
-
-    def delete(self, pathnames: Iterable[str]) -> None:
-        """Delete blobs; deleting a missing blob is not an error."""
-        ...
-
-
-class VercelBlobStore:
-    """``BlobStore`` backed by the Vercel Blob Python SDK (synchronous API).
-
-    Credentials resolve the way the SDK documents: on Vercel, OIDC plus
-    ``BLOB_STORE_ID``;
-    elsewhere ``BLOB_READ_WRITE_TOKEN``. ``access`` must match the store's access mode.
-    """
-
-    def __init__(self, access: Literal["private", "public"] = "private") -> None:
-        """Create the store handle."""
-        from vercel.blob import sync as blob  # noqa: PLC0415  # optional dep
-
-        self._blob = blob
-        self._access = access
-
-    def put(self, pathname: str, data: bytes) -> None:
-        """Upload a new immutable blob."""
-        self._blob.put_blob(
-            pathname,
-            data,
-            access=self._access,
-            content_type="application/octet-stream",
-        )
-
-    def get(self, pathname: str) -> bytes | None:
-        """Download a blob, or None if missing."""
-        try:
-            return self._blob.get_blob(pathname, access=self._access).body
-        except self._blob.BlobNotFoundError:
-            return None
-
-    def list(self, prefix: str) -> list[BlobInfo]:
-        """List blobs under ``prefix``."""
-        return [
-            BlobInfo(item.pathname, item.uploaded_at)
-            for item in self._blob.query_blobs(prefix=prefix)
-        ]
-
-    def delete(self, pathnames: Iterable[str]) -> None:
-        """Delete blobs in batches of up to 1,000 (the SDK limit)."""
-        names = list(pathnames)
-        for start in range(0, len(names), 1000):
-            self._blob.delete_blob(names[start : start + 1000])
-
-
-class DirectoryBlobStore:
-    """``BlobStore`` on a local directory, for tests and offline development."""
-
-    def __init__(self, root: str | Path) -> None:
-        """Use ``root`` as the store."""
-        self._root = Path(root)
-
-    def put(self, pathname: str, data: bytes) -> None:
-        """Write a new file."""
-        path = self._root / pathname
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-
-    def get(self, pathname: str) -> bytes | None:
-        """Read a file, or None if missing."""
-        path = self._root / pathname
-        return path.read_bytes() if path.is_file() else None
-
-    def list(self, prefix: str) -> list[BlobInfo]:
-        """List files under ``prefix``."""
-        return [
-            BlobInfo(
-                path.relative_to(self._root).as_posix(),
-                datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
-            )
-            for path in sorted(self._root.rglob("*"))
-            if path.is_file()
-            and path.relative_to(self._root).as_posix().startswith(prefix)
-        ]
-
-    def delete(self, pathnames: Iterable[str]) -> None:
-        """Delete files, ignoring missing ones."""
-        for pathname in pathnames:
-            (self._root / pathname).unlink(missing_ok=True)
 
 
 class StateCache(Protocol):
@@ -319,20 +217,15 @@ class MemoryStateCache:
 def blob_store_from_env() -> BlobStore | None:
     """Pick a store from the environment, or None when Blob is not configured.
 
-    ``REFLEX_BLOB_LOCAL_DIR`` selects the directory store (tests, offline). Otherwise a
-    Vercel
-    Blob store is used when ``BLOB_STORE_ID`` or ``BLOB_READ_WRITE_TOKEN`` is set.
-    ``BLOB_ACCESS`` ("private" by default) must match the store's access mode.
+    ``REFLEX_BLOB_LOCAL_DIR`` (or ``VERCEL_DICT_LOCAL_DIR``) selects the directory
+    store (tests, offline). Otherwise a Vercel Blob store is used when
+    ``BLOB_STORE_ID`` or ``BLOB_READ_WRITE_TOKEN`` is set. ``BLOB_ACCESS`` ("private"
+    by default) must match the store's access mode.
     """
-    if local_dir := os.environ.get("REFLEX_BLOB_LOCAL_DIR"):
-        return DirectoryBlobStore(local_dir)
-    if os.environ.get("BLOB_STORE_ID") or os.environ.get("BLOB_READ_WRITE_TOKEN"):
-        access = os.environ.get("BLOB_ACCESS", "private")
-        if access not in ("private", "public"):
-            msg = f"BLOB_ACCESS must be 'private' or 'public', got {access!r}"
-            raise ValueError(msg)
-        return VercelBlobStore(cast("Literal['private', 'public']", access))
-    return None
+    try:
+        return store_from_env()
+    except RuntimeError:
+        return None
 
 
 def runtime_cache_mode() -> str:

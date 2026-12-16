@@ -1,0 +1,51 @@
+# Build the vercel-dict wheel, install it into clean venvs and test the INSTALLED package
+# (not the source tree): base install, then the reflex extra.
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+
+base:
+  image: ubuntu:24.04
+  config: rwx/base 1.2.0
+
+tasks:
+  - key: code
+    call: git/clone 2.4.2
+    with:
+      repository: https://github.com/elviskahoro/vercel-dict.git
+      ref: ${{ init.commit-sha }}
+
+  - key: wheel
+    use: code
+    run: |
+      set -euxo pipefail
+      sudo apt-get update >/dev/null && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null
+      python3 -m venv /tmp/b && /tmp/b/bin/pip install -q build
+      /tmp/b/bin/python -m build --wheel --outdir /tmp/dist packages/vercel-dict
+      ls -l /tmp/dist
+      python3 -m zipfile -l /tmp/dist/*.whl | grep -E 'vercel_dict/' | awk '{print $1}'
+      mkdir -p /tmp/ptests && cp tests/test_dict_core.py tests/test_vercel_dict.py /tmp/ptests/
+    outputs:
+      artifacts:
+        - key: wheel
+          path: /tmp/dist
+
+  - key: base-install
+    use: wheel
+    run: |
+      set -euxo pipefail
+      python3 -m venv /tmp/i && /tmp/i/bin/pip install -q /tmp/dist/*.whl pytest hypothesis
+      cd /tmp/ptests
+      /tmp/i/bin/python -c "import vercel_dict, sys; print(vercel_dict.__file__); print(vercel_dict.BACKEND); assert 'reflex' not in sys.modules"
+      /tmp/i/bin/python -m pytest -q -p no:cacheprovider --rootdir /tmp/ptests -c /dev/null .
+      /tmp/i/bin/python -c "import vercel_dict.reflex_state" && exit 1 || echo "reflex_state correctly needs the extra"
+
+  - key: reflex-extra
+    use: wheel
+    run: |
+      set -euxo pipefail
+      python3 -m venv /tmp/r
+      w="$(ls /tmp/dist/*.whl)"
+      /tmp/r/bin/pip install -q "${w}[reflex]"
+      /tmp/r/bin/python -c "from vercel_dict.reflex_state import StateManagerVercelBlob, blob_store_from_env; print(StateManagerVercelBlob, blob_store_from_env())"

@@ -3,8 +3,8 @@
 import time
 from pathlib import Path
 
-import dict_core
 import pytest
+import vercel_dict._core as dict_core
 from vercel_dict import Dict, DirectoryBlobStore, MemoryCache, cache_from_env
 
 

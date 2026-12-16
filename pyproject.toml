@@ -32,7 +32,7 @@ dev = [
 # scripts or fixtures that happen to live elsewhere later.
 testpaths = ["tests"]
 # deploy/modal holds Modal scripts that tests import by bare module name.
-pythonpath = ["deploy/modal", "deploy/vercel"]
+pythonpath = ["deploy/modal", "deploy/vercel", "packages/vercel-dict/src"]
 markers = ["network: hits the public internet; deselected by default"]
 addopts = "-m 'not network'"
 

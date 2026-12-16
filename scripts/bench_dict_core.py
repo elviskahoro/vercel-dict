@@ -9,9 +9,14 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "deploy" / "vercel"))
-mojo = importlib.import_module("dict_core._dict_core_mojo")  # needs sys.path above
-py = importlib.import_module("dict_core._pure")
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parent.parent / "packages" / "vercel-dict" / "src"),
+)
+mojo = importlib.import_module(
+    "vercel_dict._core._dict_core_mojo",
+)  # needs sys.path above
+py = importlib.import_module("vercel_dict._core._pure")
 
 
 MIN_BATCH_S = 0.001

@@ -74,8 +74,6 @@ exclude = [
   "modal_state",
   "proxy_core",
   "frontend_files",
-  "blob_state",
-  "dict_core",
   "vercel_dict",
   "vercel",
   "httpx",

@@ -86,10 +86,10 @@ Mojo can't call the Vercel SDK, so Blob and Runtime Cache I/O stay in Python.
 - Mojo version and syntax were found from compiler errors and installed
   package contents, not the docs (web search was unavailable).
 
-## Implementation (issues #5-#11): `deploy/vercel/dict_core/`
+## Implementation (issues #5-#11): `packages/vercel-dict/src/vercel_dict/_core/`
 
 Six pure functions with a Python reference (`_pure.py`) and a Mojo extension
-(`mojo/dict_core_mojo.mojo`): `hash_key`, `blob_path`, `encode_entry`,
+(`_core/mojo/dict_core_mojo.mojo`): `hash_key`, `blob_path`, `encode_entry`,
 `decode_entry`, `newest_wins`, `is_expired`. `VERCEL_DICT_BACKEND=auto|mojo|python`
 picks the backend; `auto` uses Mojo only for functions where it measured faster.
 Parity is tested with hypothesis (`tests/test_dict_core.py`, run with the
@@ -196,7 +196,7 @@ Framing went from 0.04-0.23x to about parity (full nightly benchmark):
 `encode_entry` (0.66-1.0x) and `is_expired` (0.6x) stay Python. Both are
 memcpy-bound or one integer compare, so there is nothing for Mojo to win.
 
-## The Dict (issue #12): `deploy/vercel/vercel_dict.py`
+## The Dict (issue #12): `packages/vercel-dict/src/vercel_dict/dict.py`
 
 `Dict(name)` is a `modal.Dict`-like store of JSON values under string keys:
 `put/get/pop/contains/keys/values/items/clear` plus the dunder forms. Each write is a
@@ -238,3 +238,21 @@ Tests: `tests/test_vercel_dict.py` (10 tests) run on the directory store with th
 - The probe deployments were deleted and the Protection Bypass secret revoked. A
   private Blob store `vercel-dict-test` (id `store_3WP7tGtzvyMEyNqe`) was created for
   the smoke test and connected to the project (`BLOB_READ_WRITE_TOKEN`).
+
+## Package: `packages/vercel-dict` (issue #13)
+
+Everything above now lives in one installable package, `vercel-dict`
+(`pip install vercel-dict`, `pip install "vercel-dict[reflex]"` for the state manager):
+`vercel_dict.Dict`, the Blob stores and caches (`stores.py`, `cache.py`), the pure core
+with its optional Mojo backend (`_core/`), and `vercel_dict.reflex_state`
+(`StateManagerVercelBlob`, moved verbatim from `deploy/vercel/blob_state.py` onto the
+shared stores). `reflex_state` is never imported by the base package, so a plain install
+does not pull in Reflex.
+
+`.rwx/package.yml` builds the wheel, installs it into clean venvs and runs the Dict
+tests against the installed package (base), then checks the `reflex` extra imports. The
+repo's own tests and `app.py` reach the package through `pythonpath` / `sys.path`
+(`packages/vercel-dict/src`), so the root lockfile is untouched. The state manager keeps
+its own Blob layout (`reflex-state/<client>/<state>/<time_ns>.pkl`, one Runtime Cache
+snapshot per client); it shares the stores and cache plumbing with `Dict`, not the
+`Dict` key layout, because per-client snapshots save Blob calls on a cold load.

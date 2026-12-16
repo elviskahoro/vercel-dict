@@ -29,9 +29,9 @@ tasks:
       set -euxo pipefail
       REQUIRE_MOJO=1 python -m pytest tests/test_dict_core.py -q -p no:cacheprovider
       for b in python mojo auto; do VERCEL_DICT_BACKEND=$b python -m pytest tests/test_vercel_dict.py -q -p no:cacheprovider; done
-      cd deploy/vercel
-      VERCEL_DICT_BACKEND=python python -c "import dict_core; print(dict_core.BACKEND)"
-      VERCEL_DICT_BACKEND=mojo python -c "import dict_core; print(dict_core.BACKEND)"
+      cd packages/vercel-dict/src
+      VERCEL_DICT_BACKEND=python python -c "import vercel_dict; print(vercel_dict.BACKEND)"
+      VERCEL_DICT_BACKEND=mojo python -c "import vercel_dict; print(vercel_dict.BACKEND)"
 
   - key: test-fallback
     use: code
@@ -40,7 +40,7 @@ tasks:
       sudo apt-get update >/dev/null && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null
       python3 -m venv /tmp/t && /tmp/t/bin/pip install -q pytest hypothesis
       /tmp/t/bin/python -m pytest tests/test_dict_core.py tests/test_vercel_dict.py -q -p no:cacheprovider
-      cd deploy/vercel && /tmp/t/bin/python -c "import dict_core; print(dict_core.BACKEND)"
+      cd packages/vercel-dict/src && /tmp/t/bin/python -c "import vercel_dict; print(vercel_dict.BACKEND)"
 
   - key: bench
     use: build

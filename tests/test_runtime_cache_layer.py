@@ -8,12 +8,14 @@ import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
-import blob_state
 import pytest
 import reflex as rx
 import vercel.cache as sdk_cache
 import vercel.cache.runtime_cache as sdk
-from blob_state import (
+from reflex.istate.manager.token import BaseStateToken
+from vercel.cache import RuntimeCacheError
+from vercel_dict import reflex_state as blob_state
+from vercel_dict.reflex_state import (
     CACHE_TAG,
     DirectoryBlobStore,
     MemoryStateCache,
@@ -22,8 +24,6 @@ from blob_state import (
     VercelRuntimeCache,
     state_cache_from_env,
 )
-from reflex.istate.manager.token import BaseStateToken
-from vercel.cache import RuntimeCacheError
 
 if TYPE_CHECKING:
     from pathlib import Path

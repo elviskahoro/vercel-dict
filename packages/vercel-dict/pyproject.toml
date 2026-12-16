@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vercel-dict"
+version = "0.1.0"
+description = "A modal.Dict-like store on Vercel Blob + Runtime Cache, with a Reflex state manager"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["vercel>=0.5"]
+
+[project.optional-dependencies]
+# pip install "vercel-dict[reflex]" adds StateManagerVercelBlob (vercel_dict.reflex_state).
+reflex = ["reflex>=0.10"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vercel_dict"]
+# Optional Mojo backend: scripts/build_mojo.sh drops _dict_core_mojo.so and its runtime
+# libraries into src/vercel_dict/_core/ before building a platform wheel.
+artifacts = ["src/vercel_dict/_core/*.so"]

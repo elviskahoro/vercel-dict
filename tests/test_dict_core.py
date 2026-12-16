@@ -4,16 +4,16 @@ import importlib
 import os
 from types import ModuleType
 
-import dict_core
 import pytest
-from dict_core import _pure
+import vercel_dict._core as dict_core
 from hypothesis import (
     given,
     strategies as st,
 )
+from vercel_dict._core import _pure
 
 try:
-    mojo = importlib.import_module("dict_core._dict_core_mojo")
+    mojo = importlib.import_module("vercel_dict._core._dict_core_mojo")
 except ImportError:
     if os.environ.get("REQUIRE_MOJO") == "1":
         raise

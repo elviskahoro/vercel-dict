@@ -102,4 +102,4 @@ frontend_dist/
 bombadil-output
 
 # Mojo backend build output
-deploy/vercel/dict_core/*.so
+packages/vercel-dict/src/vercel_dict/_core/*.so
