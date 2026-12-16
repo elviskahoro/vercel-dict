@@ -33,6 +33,46 @@ from vercel_dict.reflex_state import StateManagerVercelBlob, blob_store_from_env
 See `reflex_state.py` for the layout and cache rules, and the repo's `app.py` for the
 wiring used by the Vercel deploy.
 
+## How `Dict` and the Reflex state manager relate
+
+Two features, one toolbox. They share code but **not** data.
+
+```text
+        Dict                         StateManagerVercelBlob (Reflex)
+   (your app's data)                    (Reflex client state)
+          \                                     /
+           \        both are built on          /
+            v                                  v
+   +-------------------------------------------------------+
+   |  stores.py  BlobStore: Vercel Blob / local directory   |
+   |  cache.py   Runtime Cache wrapper (best effort)        |
+   +-------------------------------------------------------+
+```
+
+**Shared (one copy of the code):** the Blob store classes (`VercelBlobStore`,
+`DirectoryBlobStore`) and the Runtime Cache wrapper. A fix there helps both.
+
+**Not shared (each decides its own layout):**
+
+| | `Dict` | `StateManagerVercelBlob` |
+| --- | --- | --- |
+| Stores | your key/value data | Reflex client state |
+| Blob names | `vercel-dict/<dict>/<key hash>/<time>.bin` | `reflex-state/<client>/<state>/<time_ns>.pkl` |
+| Value format | JSON (no pickle) | pickle (Reflex's own format) |
+| Cache entry | one per key | one per client: a snapshot of all its states |
+| Env switches | `VERCEL_DICT_CACHE`, `VERCEL_DICT_LOCAL_DIR` | `REFLEX_RUNTIME_CACHE`, `REFLEX_BLOB_LOCAL_DIR` |
+
+Why the state manager is not built on `Dict` keys: a Reflex client has many substates.
+One `Dict` key per substate would mean one lookup each on a cold load; the per-client
+snapshot loads them all with one cache read. Reflex state is also pickle, while `Dict`
+values are JSON on purpose (unpickling untrusted bytes runs code).
+
+Practical consequences:
+
+- They never touch each other's blobs, so you can use both in one app and one store.
+- Keep the store private: `reflex-state/` holds pickles.
+- Changing the `Dict` layout never affects stored Reflex state, and vice versa.
+
 ## Optional Mojo backend
 
 The pure-compute core (key hashing, entry framing, newest-wins, TTL) has a Python

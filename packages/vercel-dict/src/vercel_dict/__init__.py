@@ -2,6 +2,9 @@
 
 ``vercel_dict.reflex_state`` (the Reflex state manager) needs the ``reflex`` extra and
 is imported explicitly, never from here.
+
+``Dict`` and the Reflex state manager share the stores and cache classes below but not
+data: different blob names, value formats and cache entries (see the README).
 """
 
 from ._core import BACKEND, IMPLEMENTATION

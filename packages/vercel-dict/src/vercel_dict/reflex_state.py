@@ -1,5 +1,13 @@
 """A Reflex state manager keeping client state in Vercel Blob, behind Runtime Cache.
 
+Relation to ``vercel_dict.Dict``: this manager and ``Dict`` share the Blob store and
+cache classes (``stores.py``, ``cache.py``) but NOT data. State lives under
+``reflex-state/<client>/<state>/<time_ns>.pkl`` with one Runtime Cache snapshot per
+client; ``Dict`` uses ``vercel-dict/<name>/<key hash>/<time>.bin`` with JSON values and
+one cache entry per key. The two never read each other's blobs. Per-client snapshots
+are why this is not built on ``Dict`` keys: a cold load is one cache read, not one
+lookup per substate.
+
 Reflex ships three state managers: memory, disk and Redis. The disk manager already has
 what
 a Function needs (a per-token lock, an in-memory cache, debounced write-behind, expiry),
