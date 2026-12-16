@@ -4,7 +4,7 @@ on:
       init:
         commit-sha: ${{ event.git.sha }}
         branch: ${{ event.git.branch }}
-        repository: https://github.com/elviskahoro/reflex-starter-template.git
+        repository: https://github.com/elviskahoro/vercel-dict.git
         event-type: push
       if: ${{ event.git.branch == 'main' }}
       # Note: schedule trigger is configured in RWX Cloud, not here.
@@ -13,7 +13,7 @@ on:
     init:
       commit-sha: ${{ event.git.sha }}
       branch: ${{ event.git.branch }}
-      repository: https://github.com/elviskahoro/reflex-starter-template.git
+      repository: https://github.com/elviskahoro/vercel-dict.git
       event-type: push
       before-sha: ""
 

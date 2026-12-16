@@ -1,0 +1,47 @@
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+
+base:
+  image: ubuntu:24.04
+  config: rwx/base 1.2.0
+
+tasks:
+  - key: code
+    call: git/clone 2.4.0
+    with:
+      repository: https://github.com/elviskahoro/vercel-dict.git
+      ref: ${{ init.commit-sha }}
+
+  - key: build
+    use: code
+    run: |
+      set -euxo pipefail
+      sudo apt-get update >/dev/null && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null
+      scripts/build_mojo.sh
+      python3 -m venv /tmp/t && /tmp/t/bin/pip install -q pytest hypothesis
+      echo "/tmp/t/bin" >> $RWX_ENV/PATH
+
+  - key: test-mojo
+    use: build
+    run: |
+      set -euxo pipefail
+      REQUIRE_MOJO=1 python -m pytest tests/test_dict_core.py -q -p no:cacheprovider
+      for b in python mojo auto; do VERCEL_DICT_BACKEND=$b python -m pytest tests/test_vercel_dict.py -q -p no:cacheprovider; done
+      cd deploy/vercel
+      VERCEL_DICT_BACKEND=python python -c "import dict_core; print(dict_core.BACKEND)"
+      VERCEL_DICT_BACKEND=mojo python -c "import dict_core; print(dict_core.BACKEND)"
+
+  - key: test-fallback
+    use: code
+    run: |
+      set -euxo pipefail
+      sudo apt-get update >/dev/null && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null
+      python3 -m venv /tmp/t && /tmp/t/bin/pip install -q pytest hypothesis
+      /tmp/t/bin/python -m pytest tests/test_dict_core.py tests/test_vercel_dict.py -q -p no:cacheprovider
+      cd deploy/vercel && /tmp/t/bin/python -c "import dict_core; print(dict_core.BACKEND)"
+
+  - key: bench
+    use: build
+    run: python scripts/bench_dict_core.py

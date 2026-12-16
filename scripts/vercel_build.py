@@ -14,8 +14,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def build_mojo() -> None:
+    """Build the Mojo backend if VERCEL_DICT_BUILD_MOJO=1; Python is the fallback."""
+    if os.environ.get("VERCEL_DICT_BUILD_MOJO") != "1":
+        return
+    result = subprocess.run(  # noqa: S603  # fixed command, no user input
+        ["/bin/bash", str(ROOT / "scripts" / "build_mojo.sh")],
+        check=False,
+    )
+    if result.returncode != 0:
+        print(  # noqa: T201  # build log
+            "WARNING: Mojo build failed; dict_core will use the Python backend",
+            file=sys.stderr,
+        )
+
+
 def main() -> None:
     """Export the frontend into frontend_dist/ with this deployment's backend URL."""
+    build_mojo()
     host = (
         os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")
         if os.environ.get("VERCEL_ENV") == "production"

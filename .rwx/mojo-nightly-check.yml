@@ -1,0 +1,47 @@
+# Daily: is the pinned Mojo nightly still installable, and does the newest nightly
+# still build and pass the parity tests? Fails loudly so the pin in
+# scripts/build_mojo.sh is bumped deliberately, not discovered in a Vercel build.
+on:
+  cron:
+    - key: mojo-nightly-check
+      schedule: "15 6 * * *" # daily at 06:15 UTC
+      init:
+        ref: main
+  cli:
+    init:
+      ref: ${{ event.git.sha }}
+
+base:
+  image: ubuntu:24.04
+  config: rwx/base 1.2.0
+
+tasks:
+  - key: code
+    call: git/clone 2.4.2
+    with:
+      repository: https://github.com/elviskahoro/vercel-dict.git
+      ref: ${{ init.ref }}
+
+  - key: pinned-installable
+    use: code
+    run: |
+      set -euo pipefail
+      sudo apt-get update >/dev/null && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null
+      pin="$(sed -n 's/^MOJO_VERSION="${MOJO_VERSION:-\(.*\)}"/\1/p' scripts/build_mojo.sh)"
+      echo "pinned: ${pin}"
+      python3 -m venv /tmp/v
+      /tmp/v/bin/pip download --no-deps -d /tmp/dl --pre "mojo==${pin}" \
+        --index-url https://whl.modular.com/nightly/simple/ --extra-index-url https://pypi.org/simple/
+
+  - key: latest-nightly
+    use: code
+    run: |
+      set -euxo pipefail
+      sudo apt-get update >/dev/null && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null
+      python3 -m venv /tmp/v
+      latest="$(/tmp/v/bin/pip index versions mojo --pre --index-url https://whl.modular.com/nightly/simple/ --extra-index-url https://pypi.org/simple/ 2>/dev/null | sed -n 's/^mojo (\(.*\))$/\1/p')"
+      echo "latest nightly: ${latest}"
+      MOJO_VERSION="${latest}" scripts/build_mojo.sh
+      python3 -m venv /tmp/t && /tmp/t/bin/pip install -q pytest hypothesis
+      REQUIRE_MOJO=1 /tmp/t/bin/python -m pytest tests/test_dict_core.py tests/test_vercel_dict.py -q -p no:cacheprovider
+      /tmp/t/bin/python scripts/bench_dict_core.py
