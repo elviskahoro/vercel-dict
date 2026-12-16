@@ -27,7 +27,7 @@ while :; do
 			fi
 		done
 	done
-	[[ "${added}" = 0 ]] && break
+	[[ ${added} == 0 ]] && break
 done
 # shellcheck disable=SC2016  # $ORIGIN is a literal RUNPATH token, not a shell variable
 for f in "${OUT}"/*.so; do "${VENV}/bin/patchelf" --set-rpath '$ORIGIN' "${f}"; done
