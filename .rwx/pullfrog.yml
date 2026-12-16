@@ -11,7 +11,7 @@ on:
     pull_request:
       # Same-repo PRs only: a fork PR must not get the gateway key or a run
       # whose prompt it controls.
-      if: ${{ event.github.pull_request.pull_request.base.ref == 'main' && event.github.pull_request.pull_request.head.repo.full_name == 'elviskahoro/reflex-starter-template' }}
+      if: ${{ event.github.pull_request.pull_request.base.ref == 'main' && event.github.pull_request.pull_request.head.repo.full_name == 'elviskahoro/vercel-dict' }}
       init:
         pr: ${{ event.github.pull_request.number }}
         ref: ${{ event.git.sha }}
@@ -50,7 +50,7 @@ tasks:
     call: git/clone 2.4.1
     cache: false
     with:
-      repository: https://github.com/elviskahoro/reflex-starter-template.git
+      repository: https://github.com/elviskahoro/vercel-dict.git
       ref: ${{ init.ref }}
       submodules: false
       preserve-git-dir: true
@@ -61,7 +61,7 @@ tasks:
     # bump to the newest published one (`rwx packages list`) whenever it changes.
     call: elviskahoro/pullfrog 2.1.4
     with:
-      repository: elviskahoro/reflex-starter-template
+      repository: elviskahoro/vercel-dict
       pr: ${{ init.pr }}
       gateway-models: ${{ vaults['code-review'].vars.GATEWAY_MODELS }}
       gateway-api-key: ${{ vaults['code-review'].secrets.AI_GATEWAY_API_KEY }}

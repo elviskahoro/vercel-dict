@@ -4,7 +4,7 @@ on:
       init:
         commit-sha: ${{ event.git.sha }}
         branch: ${{ event.git.branch }}
-        repository: https://github.com/elviskahoro/reflex-starter-template.git
+        repository: https://github.com/elviskahoro/vercel-dict.git
         event-type: push
         before-sha: ${{ event.github.push.before }}
       if: ${{ event.git.branch == 'main' || starts-with(event.git.branch, 'trunk-merge/') }}
@@ -32,7 +32,7 @@ on:
     pull_request:
       init:
         commit-sha: ${{ event.git.sha }}
-        repository: https://github.com/elviskahoro/reflex-starter-template.git
+        repository: https://github.com/elviskahoro/vercel-dict.git
         event-type: pull_request
         base-sha: ${{ event.github.pull_request.pull_request.base.sha }}
       if: ${{ event.github.pull_request.pull_request.base.ref == 'main' }}
@@ -50,7 +50,7 @@ on:
     init:
       commit-sha: ${{ event.git.sha }}
       branch: ${{ event.git.branch }}
-      repository: https://github.com/elviskahoro/reflex-starter-template.git
+      repository: https://github.com/elviskahoro/vercel-dict.git
       event-type: push
       before-sha: ""
 

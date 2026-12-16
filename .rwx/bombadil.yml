@@ -18,7 +18,7 @@ tasks:
   - key: code
     call: git/clone 2.4.0
     with:
-      repository: https://github.com/elviskahoro/reflex-starter-template.git
+      repository: https://github.com/elviskahoro/vercel-dict.git
       ref: ${{ init.commit-sha }}
       fetch-full-depth: true
       preserve-git-dir: true
