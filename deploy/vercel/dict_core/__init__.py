@@ -48,7 +48,9 @@ def _load() -> tuple[str, ModuleType, str]:
 
 BACKEND, _mojo, _choice = _load()
 IMPLEMENTATION = {
-    name: "mojo" if BACKEND == "mojo" and (_choice == "mojo" or name in MOJO_WINS) else "python"
+    name: "mojo"
+    if BACKEND == "mojo" and (_choice == "mojo" or name in MOJO_WINS)
+    else "python"
     for name in FUNCTIONS
 }
 _impl = {name: _mojo if IMPLEMENTATION[name] == "mojo" else _pure for name in FUNCTIONS}

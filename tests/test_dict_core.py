@@ -2,11 +2,15 @@
 
 import importlib
 import os
+from types import ModuleType
 
+import dict_core
 import pytest
 from dict_core import _pure
-from hypothesis import given
-from hypothesis import strategies as st
+from hypothesis import (
+    given,
+    strategies as st,
+)
 
 try:
     mojo = importlib.import_module("dict_core._dict_core_mojo")
@@ -29,47 +33,61 @@ def path(h: str, ts: int, prefix: str = "p") -> str:
 
 
 @pytest.mark.parametrize("impl", BACKENDS)
-def test_known_vectors(impl):
+def test_known_vectors(impl: ModuleType) -> None:
     assert impl.hash_key("hello") == "a430d84680aabd0b"
     assert impl.hash_key("") == "cbf29ce484222325"
-    assert impl.blob_path("ns", "hello", 5) == "ns/a430d84680aabd0b/00000000000000000005.bin"
+    assert (
+        impl.blob_path("ns", "hello", 5)
+        == "ns/a430d84680aabd0b/00000000000000000005.bin"
+    )
     framed = impl.encode_entry(258, b"xy")
     assert framed == b"VD1\x00\x00\x00\x00\x00\x00\x00\x01\x02xy"
     assert impl.decode_entry(framed) == (258, b"xy")
-    assert impl.is_expired(10, 5, 16) and not impl.is_expired(10, 5, 15)
+    assert impl.is_expired(10, 5, 16)
+    assert not impl.is_expired(10, 5, 15)
     assert not impl.is_expired(0, 0, 10**18)
 
 
 @pytest.mark.parametrize("impl", BACKENDS)
-def test_newest_wins_rules(impl):
+def test_newest_wins_rules(impl: ModuleType) -> None:
     h1, h2 = "0" * 16, "f" * 16
-    listing = [path(h1, 1), path(h1, 3), path(h1, 2), path(h2, 9), "junk", "a/b/c.bin", path(h1, 3, "a")]
+    listing = [
+        path(h1, 1),
+        path(h1, 3),
+        path(h1, 2),
+        path(h2, 9),
+        "junk",
+        "a/b/c.bin",
+        path(h1, 3, "a"),
+    ]
     assert impl.newest_wins(listing) == {h1: path(h1, 3, "p"), h2: path(h2, 9)}
     assert impl.newest_wins([]) == {}
 
 
 @pytest.mark.parametrize("impl", BACKENDS)
-@pytest.mark.parametrize("bad", [b"", b"VD1", b"XX1\x00" + bytes(8), b"VD1\x00\x80" + bytes(7)])
-def test_decode_rejects_bad_frames(impl, bad):
+@pytest.mark.parametrize(
+    "bad", [b"", b"VD1", b"XX1\x00" + bytes(8), b"VD1\x00\x80" + bytes(7)]
+)
+def test_decode_rejects_bad_frames(impl: ModuleType, bad: bytes) -> None:
     with pytest.raises(Exception):  # noqa: B017, PT011  # Mojo raises a generic error
         impl.decode_entry(bad)
 
 
 @needs_mojo
 @given(texts)
-def test_parity_hash(key):
+def test_parity_hash(key: str) -> None:
     assert mojo.hash_key(key) == _pure.hash_key(key)
 
 
 @needs_mojo
 @given(texts, texts, ints)
-def test_parity_blob_path(prefix, key, ts):
+def test_parity_blob_path(prefix: str, key: str, ts: int) -> None:
     assert mojo.blob_path(prefix, key, ts) == _pure.blob_path(prefix, key, ts)
 
 
 @needs_mojo
 @given(ints, st.binary(max_size=300))
-def test_parity_entry_roundtrip(ts, payload):
+def test_parity_entry_roundtrip(ts: int, payload: bytes) -> None:
     framed = _pure.encode_entry(ts, payload)
     assert mojo.encode_entry(ts, payload) == framed
     assert mojo.decode_entry(framed) == _pure.decode_entry(framed) == (ts, payload)
@@ -77,7 +95,7 @@ def test_parity_entry_roundtrip(ts, payload):
 
 @needs_mojo
 @given(st.binary(max_size=40))
-def test_parity_decode_garbage(data):
+def test_parity_decode_garbage(data: bytes) -> None:
     try:
         expected = _pure.decode_entry(data)
     except ValueError:
@@ -89,7 +107,7 @@ def test_parity_decode_garbage(data):
 
 listing = st.lists(
     st.builds(
-        lambda h, ts, pre: path(h, ts, pre),
+        path,
         st.sampled_from(["0" * 16, "a" * 16, "0123456789abcdef"]),
         st.integers(0, 12),
         st.sampled_from(["p", "q/r", "é"]),
@@ -101,20 +119,18 @@ listing = st.lists(
 
 @needs_mojo
 @given(listing)
-def test_parity_newest_wins(paths):
+def test_parity_newest_wins(paths: list[str]) -> None:
     assert mojo.newest_wins(paths) == _pure.newest_wins(paths)
 
 
 @needs_mojo
 @given(ints, ints, ints)
-def test_parity_is_expired(saved, ttl, now):
+def test_parity_is_expired(saved: int, ttl: int, now: int) -> None:
     assert mojo.is_expired(saved, ttl, now) == _pure.is_expired(saved, ttl, now)
 
 
-def test_public_api_falls_back(monkeypatch):
+def test_public_api_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VERCEL_DICT_BACKEND", "python")
-    import dict_core
-
     importlib.reload(dict_core)
     try:
         assert dict_core.BACKEND == "python"
@@ -127,10 +143,8 @@ def test_public_api_falls_back(monkeypatch):
 
 @needs_mojo
 @pytest.mark.parametrize("choice", ["auto", "mojo"])
-def test_selection_policy(monkeypatch, choice):
+def test_selection_policy(monkeypatch: pytest.MonkeyPatch, choice: str) -> None:
     monkeypatch.setenv("VERCEL_DICT_BACKEND", choice)
-    import dict_core
-
     importlib.reload(dict_core)
     try:
         assert dict_core.BACKEND == "mojo"

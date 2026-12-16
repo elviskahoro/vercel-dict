@@ -15,12 +15,17 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def build_mojo() -> None:
-    """Opt-in (VERCEL_DICT_BUILD_MOJO=1): build the Mojo backend; fall back to Python on failure."""
+    """Build the Mojo backend if VERCEL_DICT_BUILD_MOJO=1; Python is the fallback."""
     if os.environ.get("VERCEL_DICT_BUILD_MOJO") != "1":
         return
-    result = subprocess.run(["bash", str(ROOT / "scripts" / "build_mojo.sh")], check=False)  # noqa: S603, S607
+    result = subprocess.run(  # noqa: S603  # fixed command, no user input
+        ["/bin/bash", str(ROOT / "scripts" / "build_mojo.sh")], check=False
+    )
     if result.returncode != 0:
-        print("WARNING: Mojo build failed; dict_core will use the Python backend", file=sys.stderr)
+        print(  # noqa: T201  # build log
+            "WARNING: Mojo build failed; dict_core will use the Python backend",
+            file=sys.stderr,
+        )
 
 
 def main() -> None:

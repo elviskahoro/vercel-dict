@@ -4,6 +4,7 @@ import re
 
 MAGIC = b"VD1\x00"
 HEADER_LEN = 12
+_SIGN_BIT = 0x80
 INT63_MAX = (1 << 63) - 1
 _FNV_OFFSET = 14695981039346656037
 _FNV_PRIME = 1099511628211
@@ -33,7 +34,7 @@ def decode_entry(data: bytes) -> tuple[int, bytes]:
     if len(data) < HEADER_LEN or data[:4] != MAGIC:
         msg = "invalid entry"
         raise ValueError(msg)
-    if data[4] >= 0x80:
+    if data[4] >= _SIGN_BIT:
         msg = "saved_at out of range"
         raise ValueError(msg)
     return int.from_bytes(data[4:HEADER_LEN], "big"), data[HEADER_LEN:]
