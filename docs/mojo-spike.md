@@ -145,3 +145,18 @@ Keep Go with a per-function policy. Mojo is used for hashing, path building and
 listing resolution; framing and TTL stay Python because Mojo is slower there.
 The absolute gain per request is still microseconds to a few ms against Blob I/O,
 so revisit if real listings stay small.
+
+## Mojo nightly
+
+The build now uses the nightly channel (`https://whl.modular.com/nightly/simple/`),
+pinned to `mojo==1.4.0.dev2026121505` in `scripts/build_mojo.sh` (override with
+`MOJO_VERSION` / `MOJO_INDEX`). The source compiled unchanged from 1.2.0. Verified:
+21 tests pass in RWX, benchmark results match the stable numbers above (`newest_wins`
+at 90k paths improved to 1.86x), and a Vercel build with `VERCEL_DICT_BUILD_MOJO=1`
+imports and runs (import ~59 ms).
+
+Differences from stable: the extension needs one more runtime library
+(`libLLVMSupport.so`), so the script now bundles every library the `.so` resolves
+from the Mojo install, transitively. `dict_core` grows from 2.3 MB to 6.5 MB.
+Nightlies can be removed from the index; if the pinned build disappears the Vercel
+build warns and the app runs on Python. Bump the pin deliberately.
