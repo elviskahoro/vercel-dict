@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vercel-dict"
-version = "0.1.0"
+version = "0.1.1"
 description = "A modal.Dict-like store on Vercel Blob + Runtime Cache, with a Reflex state manager"
 readme = "README.md"
 requires-python = ">=3.11"
