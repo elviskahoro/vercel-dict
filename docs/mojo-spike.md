@@ -256,3 +256,12 @@ repo's own tests and `app.py` reach the package through `pythonpath` / `sys.path
 its own Blob layout (`reflex-state/<client>/<state>/<time_ns>.pkl`, one Runtime Cache
 snapshot per client); it shares the stores and cache plumbing with `Dict`, not the
 `Dict` key layout, because per-client snapshots save Blob calls on a cold load.
+
+### Smoke test of the installed wheel (real Blob + Runtime Cache)
+
+The built wheel (`vercel_dict-0.1.0-py3-none-any.whl`, `.rwx/package.yml` artifact) was
+installed into a Vercel Function (`vercel_dict` imported from `_vendor`, Python backend)
+and run against the private `vercel-dict-test` store: put 45-85 ms, cache-hit get ~4 ms,
+overwrite (newest wins), 1 s TTL expiry, keys, pop, contains and clear all correct. The
+Mojo path was verified earlier from the source tree; the pure wheel does not ship the
+`.so`.
