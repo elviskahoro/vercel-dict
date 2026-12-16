@@ -1,0 +1,68 @@
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+
+base:
+  image: ubuntu:24.04
+  config: rwx/base 1.2.0
+
+tasks:
+  - key: code
+    call: git/clone 2.4.0
+    with:
+      repository: https://github.com/elviskahoro/vercel-dict.git
+      ref: ${{ init.commit-sha }}
+
+  - key: mojo-explore
+    use: code
+    run: |
+      set -x
+      sudo apt-get update && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip
+      python3 -m venv /tmp/v && . /tmp/v/bin/activate
+      pip install mojo
+      pip show -f mojo | head -40
+
+      pip list 2>/dev/null | grep -i mojo
+      pip show -f mojo-compiler-mojo-libs | grep -vE 'pycache' | head -50
+      sed -n 1,80p /tmp/v/lib/python3.12/site-packages/mojo/paths.py
+      mojo build --help | head -60
+
+  - key: mojo-build
+    use: code
+    run: |
+      set -euxo pipefail
+      sudo apt-get update && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip
+      python3 -m venv /tmp/v && . /tmp/v/bin/activate
+      pip install mojo
+      mojo --version
+      python --version
+      cd spikes/mojo
+      time mojo build mojo_probe.mojo --emit shared-lib -o mojo_probe.so
+      ls -l mojo_probe.so
+      ldd mojo_probe.so
+      readelf -d mojo_probe.so | grep -E 'NEEDED|RPATH|RUNPATH'
+      objdump -T mojo_probe.so | grep -oE 'GLIBC[X]*_[0-9.]+' | sort -Vu | sed -n '$p'
+      ldd --version 2>&1 | sed -n 1p
+      python -c "import mojo_probe as m; print(m.add(2,3), m.fnv1a('hello'))"
+      python -c "import fallback; print(fallback.BACKEND, fallback.fnv1a('hello'))"
+      mv mojo_probe.so /tmp/ && python -c "import fallback; print(fallback.BACKEND, fallback.fnv1a('hello'))"
+
+  - key: mojo-bundle
+    use: code
+    run: |
+      set -euxo pipefail
+      sudo apt-get update && sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip patchelf
+      python3 -m venv /tmp/v && . /tmp/v/bin/activate
+      pip install mojo
+      cd spikes/mojo
+      mojo build mojo_probe.mojo --emit shared-lib -o mojo_probe.so
+      mkdir -p /tmp/bundle && cp mojo_probe.so /tmp/bundle/
+      for l in libKGENCompilerRTShared libMSupportGlobals libAsyncRTRuntimeGlobals; do cp /tmp/v/lib/python3.12/site-packages/modular/lib/$l.so /tmp/bundle/; done
+      cd /tmp/bundle
+      for f in *.so; do patchelf --set-rpath '$ORIGIN' "$f"; done
+      ls -l; du -sh .
+    outputs:
+      artifacts:
+        - key: bundle
+          path: /tmp/bundle
