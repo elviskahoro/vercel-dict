@@ -1,6 +1,6 @@
 # Mojo extension spike (issue #3): interim results
 
-Status: **done for the probe**, with the gaps listed at the end. Decision: **Optional**.
+Status: **done for the probe**, with the gaps listed at the end. Decision: **Go** (owner's call: maximize Mojo). The data supports Optional, see below.
 
 ## Verified in RWX (`.rwx/mojo-spike.yml`, Ubuntu 24.04, x86_64)
 
@@ -66,17 +66,16 @@ Probe source: `spikes/mojo/probe/` (the prebuilt `bundle/` directory is the RWX
 
 Cold start: importing the extension adds about 33-42 ms.
 
-## Decision: Optional
+## Decision: Go (Mojo core, Python fallback)
 
-Python stays the default and Mojo is an opt-in accelerated path.
+The owner wants as much Mojo as practical, so Mojo is the default and pure
+Python is the fallback when the extension is missing or fails to import. The
+spike data alone would have supported Optional: per-call gains are microseconds
+against tens of ms of Blob I/O. Accepted costs: ~35-40 ms cold-start import,
+2.2 MB bundle, ~20 s build step, no glibc headroom (2.34), and a Mojo API that
+is still moving (pin the version).
 
-- Mojo is much faster per call, but the absolute gain on realistic keys (tens of
-  bytes) is about 2 us. A Blob round trip is tens of milliseconds, so I expect no
-  visible effect. Payload framing on large values is the only place it could matter.
-- It costs about 35-40 ms extra on every cold start, 2.2 MB of bundle, a build
-  step of about 20 s, and a glibc floor with no headroom.
-- Mojo 1.2.0 changed the syntax (`fn`, stdlib paths, `@export`) from older
-  releases, so the API is still moving.
+Mojo can't call the Vercel SDK, so Blob and Runtime Cache I/O stay in Python.
 
 ## Gaps
 
