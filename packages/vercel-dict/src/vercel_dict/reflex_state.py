@@ -82,7 +82,6 @@ from reflex.utils.misc import run_in_thread
 from typing_extensions import override
 
 if TYPE_CHECKING:
-
     from reflex.istate.manager.token import TOKEN_TYPE, BaseStateToken, StateToken
     from starlette.types import ASGIApp, Receive, Scope, Send
 
