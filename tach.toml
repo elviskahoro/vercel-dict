@@ -75,6 +75,7 @@ exclude = [
   "proxy_core",
   "frontend_files",
   "blob_state",
+  "dict_core",
   "vercel",
   "httpx",
   "starlette",

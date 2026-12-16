@@ -100,3 +100,6 @@ node_modules/
 frontend_dist/
 .vercel/
 bombadil-output
+
+# Mojo backend build output
+deploy/vercel/dict_core/*.so

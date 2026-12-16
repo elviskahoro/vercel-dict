@@ -36,8 +36,8 @@ Status: **done for the probe**, with the gaps listed at the end. Decision: **Go*
 
 ## Vercel probe (project `vercel-dict`, preview deployments)
 
-Probe source: `spikes/mojo/probe/` (the prebuilt `bundle/` directory is the RWX
-`mojo-bundle` artifact and is not committed).
+Probe source was under `spikes/mojo/` and has been removed; see commit history
+on PR #4 / branch `mojo-spike`.
 
 - Function runtime: Amazon Linux 2023, glibc 2.34, CPython 3.12.16, x86_64.
   Exactly meets the `GLIBC_2.34` floor, so there is no headroom.
@@ -85,3 +85,63 @@ Mojo can't call the Vercel SDK, so Blob and Runtime Cache I/O stay in Python.
   cold-start latency.
 - Mojo version and syntax were found from compiler errors and installed
   package contents, not the docs (web search was unavailable).
+
+## Implementation (issues #5-#11): `deploy/vercel/dict_core/`
+
+Six pure functions with a Python reference (`_pure.py`) and a Mojo extension
+(`mojo/dict_core_mojo.mojo`): `hash_key`, `blob_path`, `encode_entry`,
+`decode_entry`, `newest_wins`, `is_expired`. `VERCEL_DICT_BACKEND=auto|mojo|python`
+picks the backend; `auto` uses Mojo only for functions where it measured faster.
+Parity is tested with hypothesis (`tests/test_dict_core.py`, run with the
+extension built via `.rwx/mojo-core.yml`; `REQUIRE_MOJO=1` makes a missing
+extension a failure). Without the `.so` the same tests run Python-only.
+
+Build: `scripts/build_mojo.sh` pins `mojo==1.2.0`, builds the `.so`, copies the
+three runtime libs and rewrites RUNPATH with `patchelf`. It runs from
+`scripts/vercel_build.py` when `VERCEL_DICT_BUILD_MOJO=1`; a failed build warns
+and the app runs on Python.
+
+### Benchmark (RWX, Ubuntu 24.04, CPython 3.12, `scripts/bench_dict_core.py`)
+
+| case | python us | mojo us | speedup |
+| --- | ---: | ---: | ---: |
+| hash_key 16 B | 1.11 | 0.19 | 5.67x |
+| hash_key 256 B | 13.62 | 0.49 | 27.96x |
+| hash_key 4096 B | 216.32 | 4.09 | 52.87x |
+| blob_path | 0.89 | 0.60 | 1.48x |
+| encode_entry 16 B | 0.08 | 1.87 | 0.04x |
+| decode_entry 16 B | 0.17 | 0.97 | 0.18x |
+| encode_entry 4096 B | 0.14 | 1.98 | 0.07x |
+| decode_entry 4096 B | 0.24 | 1.09 | 0.22x |
+| encode_entry 1 MiB | 17.45 | 19.83 | 0.88x |
+| decode_entry 1 MiB | 17.63 | 18.69 | 0.94x |
+| newest_wins 30 paths | 10.92 | 8.12 | 1.35x |
+| newest_wins 3000 paths | 1167.66 | 842.92 | 1.39x |
+| newest_wins 90000 paths | 58556.56 | 50534.86 | 1.16x |
+| is_expired | 0.04 | 0.05 | 0.66x |
+
+Mojo 1.2.0's `CPython` wrapper has no bytes API (`PyBytes_*` is absent), so
+framing goes through Python objects and loses to `bytes` concatenation. `is_expired`
+is one integer compare; call overhead dominates. `newest_wins` gains little
+because converting each path string dominates.
+
+### Cold start and size on Vercel (fresh deployments, first request)
+
+Five fresh deployments per variant (FastAPI probe, Python 3.12, Amazon Linux 2023).
+
+| | extension on | extension off |
+| --- | ---: | ---: |
+| cold first-request TTFB (mean of 5) | 1.35 s | 1.32 s |
+| in-process import of `dict_core` | 46-86 ms | 1-2 ms |
+| `dict_core` size | 2.31 MB | 0.02 MB |
+| build step added | ~20 s | none |
+
+The TTFB difference is inside the run-to-run noise (1.0-1.7 s); the extension
+import is the only measurable cost.
+
+## Decision update
+
+Keep Go with a per-function policy. Mojo is used for hashing, path building and
+listing resolution; framing and TTL stay Python because Mojo is slower there.
+The absolute gain per request is still microseconds to a few ms against Blob I/O,
+so revisit if real listings stay small.
