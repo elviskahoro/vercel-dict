@@ -195,3 +195,46 @@ Framing went from 0.04-0.23x to about parity (full nightly benchmark):
 `decode_entry` is at or above parity (1.0-1.13x) and joins the Mojo set in `auto`;
 `encode_entry` (0.66-1.0x) and `is_expired` (0.6x) stay Python. Both are
 memcpy-bound or one integer compare, so there is nothing for Mojo to win.
+
+## The Dict (issue #12): `deploy/vercel/vercel_dict.py`
+
+`Dict(name)` is a `modal.Dict`-like store of JSON values under string keys:
+`put/get/pop/contains/keys/values/items/clear` plus the dunder forms. Each write is a
+new immutable blob (`vercel-dict/<name>/<key hash>/<saved_at_ns>.bin`, a framed entry
+with a JSON payload); reads take the newest version from a listing and delete older
+ones lazily. Runtime Cache holds the newest entry per key for `cache_ttl` seconds
+(default 30) and is best effort: any cache error is a miss. Per-entry TTL is stored in
+the payload and enforced on read. Values are JSON only (no pickle).
+`VERCEL_DICT_LOCAL_DIR` selects a directory store for tests and offline use;
+`VERCEL_DICT_CACHE=vercel|memory|off` selects the cache.
+
+Verified on a Vercel Function against a real private Blob store with Runtime Cache
+(Mojo backend active, `scripts` build flag on):
+
+| operation | time |
+| --- | ---: |
+| put (Blob write) | 50-110 ms |
+| get, cache hit | ~3.5 ms |
+| get after eviction (list + get) | tens of ms |
+| pop (list + delete) | ~120 ms |
+
+TTL expiry, overwrite (newest wins), pop, contains and clear all behaved. This
+confirms the earlier estimate: one Blob call costs 30-130 ms, thousands of times the
+microsecond differences between the Mojo and Python cores. The Mojo core only matters
+for large listings (`newest_wins`) and hashing large keys.
+
+Tests: `tests/test_vercel_dict.py` (10 tests) run on the directory store with the
+`python`, `mojo` and `auto` backends in `.rwx/mojo-core.yml`.
+
+## Defaults and operations
+
+- Mojo stays opt-in at build time: `VERCEL_DICT_BUILD_MOJO=1` runs
+  `scripts/build_mojo.sh`; without the `.so`, `dict_core` runs Python. The
+  `vercel-dict` Vercel project has the flag set for production and preview,
+  consistent with maximizing Mojo; unset it to go back to pure Python.
+- `.rwx/mojo-nightly-check.yml` runs daily (06:15 UTC, once on `main`): the pinned
+  nightly must still be installable, and the newest nightly must build and pass the
+  parity tests. A failure means "bump the pin in `scripts/build_mojo.sh`".
+- The probe deployments were deleted and the Protection Bypass secret revoked. A
+  private Blob store `vercel-dict-test` (id `store_3WP7tGtzvyMEyNqe`) was created for
+  the smoke test and connected to the project (`BLOB_READ_WRITE_TOKEN`).
