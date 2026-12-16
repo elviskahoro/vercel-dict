@@ -40,6 +40,9 @@ exclude = [
   # Modal deploy scripts are standalone (run in Modal's cloud, not part of the
   # web.* layers); ruff and pytest cover them. See deploy/modal/README.md.
   "deploy/**",
+  # packages/vercel-dict is its own installable project (own pyproject); tests/ reach it
+  # through pytest `pythonpath`.
+  "packages/**",
   "**/__pycache__/**",
   "symlink/**",
 ]
