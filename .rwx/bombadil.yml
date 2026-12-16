@@ -1,0 +1,283 @@
+on:
+  github:
+    pull_request:
+      init:
+        commit-sha: ${{ event.git.sha }}
+      if: ${{ event.github.pull_request.pull_request.base.ref == 'main' }}
+      status-checks:
+        name: bombadil
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+
+base:
+  image: ubuntu:24.04
+  config: rwx/base 1.2.0
+
+tasks:
+  - key: code
+    call: git/clone 2.4.0
+    with:
+      repository: https://github.com/elviskahoro/reflex-starter-template.git
+      ref: ${{ init.commit-sha }}
+      fetch-full-depth: true
+      preserve-git-dir: true
+
+  - key: uv-install
+    run: |
+      set -euo pipefail
+      script="$(mktemp)"
+      trap 'rm -f "${script}"' EXIT
+      curl -LsSf https://astral.sh/uv/0.11.13/install.sh -o "${script}"
+      echo "48cd5aca5d5671a3b3d5f61538cc8622e4434af63319115159990d8b0dd02416  ${script}" | sha256sum -c -
+      sh "${script}"
+      echo "$HOME/.local/bin" >> $RWX_ENV/PATH
+
+  - key: deps
+    use: [code, uv-install]
+    filter:
+      - pyproject.toml
+      - uv.lock
+    run: |
+      uv sync --frozen
+      echo "$PWD/.venv/bin" >> $RWX_ENV/PATH
+      echo "VIRTUAL_ENV=$PWD/.venv" >> $RWX_ENV/VIRTUAL_ENV
+
+  # Same pinned bun as frontend.yml (reflex's own download 504s on RWX runners).
+  - key: bun-install
+    use: [deps]
+    run: |
+      set -euo pipefail
+      script="$(mktemp)"
+      trap 'rm -f "${script}"' EXIT
+      curl -fsSL https://bun.sh/install -o "${script}"
+      echo "04882bf41679d49d9af108657a1e5515bf04fdf2940d12c0d0b1e5d79dc53be8  ${script}" | sha256sum -c -
+      bash "${script}" "bun-v1.4.3"
+      echo "$HOME/.bun/bin" >> $RWX_ENV/PATH
+
+  # Bombadil drives a real Chrome. Pinned Chrome for Testing build (checksum
+  # verified) so a Chrome update cannot change results silently; bump the
+  # version and sha256 together, deliberately.
+  - key: chrome-install
+    run: |
+      set -euo pipefail
+      ver=158.0.8127.107
+      zip="$(mktemp --suffix=.zip)"
+      trap 'rm -f "${zip}"' EXIT
+      curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${ver}/linux64/chrome-linux64.zip" -o "${zip}"
+      echo "6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7  ${zip}" | sha256sum -c -
+      sudo apt-get update
+      sudo apt-get install -y --no-install-recommends unzip ca-certificates fonts-liberation \
+        libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcairo2 libcups2t64 libdbus-1-3 \
+        libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 \
+        libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
+      sudo rm -rf /opt/chrome
+      sudo mkdir -p /opt/chrome
+      sudo unzip -q "${zip}" -d /opt/chrome
+      sudo ln -sf /opt/chrome/chrome-linux64/chrome /usr/local/bin/google-chrome
+      google-chrome --version
+
+  - key: bombadil-install
+    run: |
+      set -euo pipefail
+      mkdir -p "$HOME/.local/bin"
+      curl -fsSL -o "$HOME/.local/bin/bombadil" \
+        https://github.com/antithesishq/bombadil/releases/download/v0.8.0/bombadil-x86_64-linux
+      echo "d9d1d2832cb23c874744a4f20526d2064ce8571c31f8ecd01ddf8e1c44da4814  $HOME/.local/bin/bombadil" | sha256sum -c -
+      chmod +x "$HOME/.local/bin/bombadil"
+      echo "$HOME/.local/bin" >> $RWX_ENV/PATH
+
+  # Same export/patch/serve pipeline as preview.yml (see the note there about
+  # the baked-in localhost:8000 API URL); keep in lockstep so RWX's cache is reused.
+  - key: reflex-export
+    use: [code, deps, bun-install]
+    filter:
+      - bombadil/**
+      - web/**
+      - assets/**
+      - app.py
+      - rxconfig.py
+      - pyproject.toml
+      - uv.lock
+      - reflex.lock
+      - package.json
+      - package-lock.json
+      - Caddyfile
+      - .rwx/bombadil.yml
+    run: |
+      uv run reflex init
+      uv run reflex export --frontend-only
+    env:
+      REFLEX_ENV: prod
+      PYTHONUNBUFFERED: "1"
+
+  - key: system-deps
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y --no-install-recommends caddy unzip
+
+  - key: build
+    use: [reflex-export, system-deps]
+    run: |
+      sudo mkdir -p /srv
+      sudo unzip -q frontend.zip -d /srv
+      rm frontend.zip
+      # The export bakes in http://localhost:8000; point it at the page origin
+      # instead (Caddy proxies /_event and /_upload to the backend).
+      f=$(grep -rl 'localhost:8000' /srv/assets | head -1)
+      printf '%s\n' \
+        'const o=location.origin,w=o.replace(/^http/,"ws");' \
+        'var e={PING:o+"/ping",EVENT:w+"/_event",UPLOAD:o+"/_upload",AUTH_CODESPACE:o+"/auth-codespace",HEALTH:o+"/_health",ALL_ROUTES:o+"/_all_routes",TRANSPORT:"websocket",TEST_MODE:!1};export{e as t};' \
+        | sudo tee "$f" > /dev/null
+
+  # One task per scenario so they run in parallel and fail independently.
+  # healthy: no violations allowed. Each bug: Bombadil MUST catch the injected
+  # defect (proves the spec still has teeth); each trace is also shrunk (capped, best-effort).
+  - key: bombadil-healthy
+    use: [build, chrome-install, bombadil-install]
+    filter:
+      - .venv/**
+      - bombadil/**
+      - web/**
+      - assets/**
+      - app.py
+      - rxconfig.py
+      - pyproject.toml
+      - uv.lock
+      - reflex.lock
+      - package.json
+      - package-lock.json
+      - Caddyfile
+      - .rwx/bombadil.yml
+    timeout: 20m
+    run: |
+      bombadil/serve.sh
+      bombadil/run.sh healthy
+    env:
+      PYTHONUNBUFFERED: "1"
+      TIME_LIMIT: 2m
+
+  # The real index page with Bombadil's default properties and actions.
+  - key: bombadil-index
+    use: [build, chrome-install, bombadil-install]
+    filter:
+      - .venv/**
+      - bombadil/**
+      - web/**
+      - assets/**
+      - app.py
+      - rxconfig.py
+      - pyproject.toml
+      - uv.lock
+      - reflex.lock
+      - package.json
+      - package-lock.json
+      - Caddyfile
+      - .rwx/bombadil.yml
+    timeout: 20m
+    run: |
+      bombadil/serve.sh
+      bombadil/run.sh index
+    env:
+      PYTHONUNBUFFERED: "1"
+      TIME_LIMIT: 2m
+
+  - key: bombadil-bug-counter
+    use: [build, chrome-install, bombadil-install]
+    filter:
+      - .venv/**
+      - bombadil/**
+      - web/**
+      - assets/**
+      - app.py
+      - rxconfig.py
+      - pyproject.toml
+      - uv.lock
+      - reflex.lock
+      - package.json
+      - package-lock.json
+      - Caddyfile
+      - .rwx/bombadil.yml
+    timeout: 20m
+    run: |
+      bombadil/serve.sh
+      bombadil/run.sh counter
+    env:
+      PYTHONUNBUFFERED: "1"
+      TIME_LIMIT: 2m
+      SHRINK: "1"
+
+  - key: bombadil-bug-notifications
+    use: [build, chrome-install, bombadil-install]
+    filter:
+      - .venv/**
+      - bombadil/**
+      - web/**
+      - assets/**
+      - app.py
+      - rxconfig.py
+      - pyproject.toml
+      - uv.lock
+      - reflex.lock
+      - package.json
+      - package-lock.json
+      - Caddyfile
+      - .rwx/bombadil.yml
+    timeout: 20m
+    run: |
+      bombadil/serve.sh
+      bombadil/run.sh notifications
+    env:
+      PYTHONUNBUFFERED: "1"
+      TIME_LIMIT: 2m
+      SHRINK: "1"
+
+  - key: bombadil-bug-form
+    use: [build, chrome-install, bombadil-install]
+    filter:
+      - .venv/**
+      - bombadil/**
+      - web/**
+      - assets/**
+      - app.py
+      - rxconfig.py
+      - pyproject.toml
+      - uv.lock
+      - reflex.lock
+      - package.json
+      - package-lock.json
+      - Caddyfile
+      - .rwx/bombadil.yml
+    timeout: 20m
+    run: |
+      bombadil/serve.sh
+      bombadil/run.sh form
+    env:
+      PYTHONUNBUFFERED: "1"
+      TIME_LIMIT: 2m
+      SHRINK: "1"
+
+  - key: bombadil-bug-leak
+    use: [build, chrome-install, bombadil-install]
+    filter:
+      - .venv/**
+      - bombadil/**
+      - web/**
+      - assets/**
+      - app.py
+      - rxconfig.py
+      - pyproject.toml
+      - uv.lock
+      - reflex.lock
+      - package.json
+      - package-lock.json
+      - Caddyfile
+      - .rwx/bombadil.yml
+    timeout: 20m
+    run: |
+      bombadil/serve.sh
+      bombadil/run.sh leak
+    env:
+      PYTHONUNBUFFERED: "1"
+      TIME_LIMIT: 2m
+      SHRINK: "1"

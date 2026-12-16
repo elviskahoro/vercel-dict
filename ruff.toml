@@ -1,0 +1,57 @@
+# Strictest practical ruff: every rule, with only conflicting/contradictory ones off.
+target-version = "py311"
+
+[format]
+quote-style = "double"
+docstring-code-format = true
+
+[lint]
+select = ["ALL"]
+fixable = ["ALL"]
+ignore = [
+  "COM812", # conflicts with the formatter
+  "D203",   # conflicts with D211
+  "D213",   # conflicts with D212
+  "CPY001", # no per-file copyright headers
+]
+
+[lint.per-file-ignores]
+# Reflex event handlers are called positionally; `value=` would break handlers with other parameter names.
+"web/components/**" = ["FBT003"]
+
+# Vendored verbatim from elviskahoro/native (copy-paste model; see
+# web/components/NATIVE_LICENSE.md and the matching carve-outs in tach.toml
+# and pyrefly.toml). Deliberately unlinted: the kit follows upstream's house
+# style, so repo rules here would fail on every upstream sync. Import and
+# build breakage is still caught by pytest, tach, and `reflex export`.
+"web/components/ui/**" = ["ALL"]
+"web/components/core/**" = ["ALL"]
+
+# Smoke tests: pytest asserts are the substrate (S101); test names carry
+# the intent without per-method docstrings (D102/D103); expected counts in
+# assertions are literals (PLR2004).
+"tests/**" = ["D102", "D103", "PLR2004", "S101"]
+
+# Modal deploy scripts run in Modal's cloud, outside the app package: they are
+# plain scripts (no package), import lazily inside Modal functions so the image
+# is not needed locally, and shell out to binaries on the image's PATH. Granian
+# must bind all interfaces inside the container.
+"deploy/modal/**" = [
+  "INP001",  # scripts, not a package
+  "PLC0415", # lazy imports inside Modal functions
+  "S104",    # container binds 0.0.0.0
+  "S607",    # binaries resolved on the image PATH
+  "T201",    # timing logs go to the container log
+  "SLF001",  # reflex has no public state-manager hook (see server_entry.py)
+  "C901",    # proxy relay is one coherent state machine
+  "PLR0915",
+]
+
+[lint.isort]
+case-sensitive = true
+combine-as-imports = true
+force-wrap-aliases = true
+order-by-type = true
+
+[lint.pydocstyle]
+convention = "google"

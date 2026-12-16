@@ -1,0 +1,278 @@
+# Reflex architecture: web.web -> web.pages.index -> web.components.* (public exports only).
+# rxconfig is an isolated framework entrypoint. New module imports require review.
+# https://docs.gauge.sh/usage/configuration
+source_roots = ["."]
+root_module = "forbid"
+exact = true
+forbid_circular_dependencies = true
+ignore_type_checking_imports = false
+include_string_imports = true
+# Three layers with strict ordering: production entrypoints -> pages ->
+# components. Layers are NOT closed (the closed-layer flag does not
+# allow per-module exemptions, and the smoke net in `tests/` needs to
+# construct the agent blocks directly with literal inputs to keep regression
+# coverage honest). The intended `web.web -> web.pages.* ->
+# web.components.*` flow is still enforced at the visible-edges:
+# - `web.web.depends_on = ["web.pages.index"]` (entrypoint -> pages only)
+# - `web.components.agent.visibility = ["web.pages.index", "tests"]`
+#   (the component is reachable from the page module and from the
+#   test module, but NOT from `web.web` itself)
+# - tests' visibility is `[]`, so production code cannot accidentally
+#   import it.
+# This is the same shape buridan-ui uses for its in-repo `tests/`
+# (see .tach/trunk.yaml in that repo, which does not use `closed`).
+layers = ["entrypoints", "pages", "components"]
+layers_explicit_depends_on = true
+
+# Do not let .gitignore silently remove application code from architecture checks.
+respect_gitignore = false
+exclude = [
+  ".agents/**",
+  ".claude/**",
+  ".context/**",
+  ".git/**",
+  ".trunk/**",
+  ".venv/**",
+  ".web/**",
+  "ci/**",
+  # Vercel Function entrypoint (see deploy/vercel/).
+  "app.py",
+  # Modal deploy scripts are standalone (run in Modal's cloud, not part of the
+  # web.* layers); ruff and pytest cover them. See deploy/modal/README.md.
+  "deploy/**",
+  "**/__pycache__/**",
+  "symlink/**",
+]
+
+[rules]
+unused_ignore_directives = "error"
+require_ignore_directive_reasons = "error"
+unused_external_dependencies = "error"
+local_imports = "error"
+
+[cache]
+file_dependencies = [
+  "tests/**",
+  "pyproject.toml",
+  "uv.lock",
+  "tach.toml",
+  "rxconfig.py",
+  "reflex.lock/**",
+]
+
+# Smoke tests run pytest (and hypothesis for property tests), which are
+# dev-only deps. Telling tach to skip external checking for them keeps `uv run tach check-external`
+# aligned with what pyproject.toml actually declares (production deps
+# only) rather than forcing pytest into `[project].dependencies`.
+[external]
+exclude = [
+  "pytest",
+  "hypothesis",
+  # tests/ exercises deploy/modal (put on sys.path by pytest's `pythonpath`), which
+  # is excluded from tach above. The proxy tests also use httpx, starlette and
+  # websockets, which arrive transitively with reflex.
+  "modal_state",
+  "proxy_core",
+  "frontend_files",
+  "blob_state",
+  "vercel",
+  "httpx",
+  "starlette",
+  "websockets",
+  # scripts/verify_modal_state.py is a standalone PEP 723 script (own inline deps).
+  "playwright",
+]
+
+# Default-deny new packages instead of folding their imports into a parent module.
+# Single-level globs keep each page's implementation inside its package boundary.
+# Concrete module declarations below override these defaults.
+[[modules]]
+path = "web.*"
+layer = "entrypoints"
+depends_on = []
+depends_on_external = []
+visibility = []
+
+[[modules]]
+path = "web.pages.*"
+layer = "pages"
+depends_on = []
+depends_on_external = []
+visibility = []
+
+[[modules]]
+path = "web.components.*"
+layer = "components"
+depends_on = []
+depends_on_external = []
+visibility = []
+
+# Reflex loads these entrypoints directly; other modules cannot import them.
+[[modules]]
+path = "rxconfig"
+layer = "entrypoints"
+depends_on = []
+depends_on_external = ["reflex"]
+visibility = []
+
+[[modules]]
+path = "web"
+layer = "entrypoints"
+depends_on = []
+depends_on_external = []
+visibility = []
+
+[[modules]]
+path = "web.web"
+layer = "entrypoints"
+depends_on = ["web.pages.index", "web.pages.bombadil"]
+depends_on_external = ["reflex"]
+# `tests` imports the app to enumerate compiled page imports.
+visibility = ["tests"]
+
+[[modules]]
+path = "web.pages"
+layer = "pages"
+depends_on = []
+depends_on_external = []
+visibility = []
+
+# Registration uses only the package's public page function.
+[[modules]]
+path = "web.pages.index"
+layer = "pages"
+depends_on = [
+  "web.components.agent",
+  "web.components.core",
+  "web.components.ui",
+]
+depends_on_external = ["reflex"]
+# `tests` reaches this page module directly because layers are open
+# (see `layers` above for why). `web.web` drives the same `page`
+# symbol at runtime; the smoke net drives it at import time.
+visibility = ["web.web", "tests"]
+
+[[modules]]
+path = "web.pages.bombadil"
+layer = "pages"
+depends_on = ["web.components.agent", "web.components.ui"]
+depends_on_external = ["reflex"]
+visibility = ["web.web", "tests"]
+
+[[modules]]
+path = "web.components"
+layer = "components"
+depends_on = []
+depends_on_external = []
+visibility = []
+
+# Agent-facing blocks composed from native ui; import no page.
+[[modules]]
+path = "web.components.agent"
+layer = "components"
+depends_on = ["web.components.core", "web.components.ui"]
+depends_on_external = ["reflex"]
+visibility = ["web.pages.index", "web.pages.bombadil", "tests"]
+
+# Vendored native primitives (https://github.com/elviskahoro/native).
+[[modules]]
+path = "web.components.ui"
+layer = "components"
+depends_on = ["web.components.core"]
+depends_on_external = ["reflex", "reflex_components_core"]
+visibility = [
+  "web.pages.index",
+  "web.pages.bombadil",
+  "web.components.agent",
+  "tests",
+]
+
+[[modules]]
+path = "web.components.core"
+layer = "components"
+depends_on = []
+depends_on_external = ["reflex"]
+visibility = [
+  "web.pages.index",
+  "web.pages.bombadil",
+  "web.components.agent",
+  "web.components.ui",
+  "tests",
+]
+
+[[interfaces]]
+# Modules have no public members unless an explicit interface below exposes them.
+expose = []
+
+[[interfaces]]
+# Interface selectors are regexes, unlike module paths: escape literal dots.
+from = ['web\.pages\.index']
+# Both `page` (the runtime factory) and `IndexState` (the state class
+# the smoke net instantiates by reference) are exposed. `page` is the
+# only symbol the reflex app calls at runtime; `IndexState` is a class
+# the app references by name, not by construction.
+expose = ["page", "IndexState"]
+# `tests` joins web.web as a permitted consumer so the smoke net can
+# call the page factory and read the IndexState class at import time.
+visibility = ["web.web", "tests"]
+exclusive = true
+
+[[interfaces]]
+from = ['web\.web']
+expose = ["app"]
+visibility = ["tests"]
+exclusive = true
+
+[[interfaces]]
+from = ['web\.pages\.bombadil']
+expose = ["page", "BombadilState"]
+visibility = ["web.web", "tests"]
+exclusive = true
+
+# Vendored native primitives expose their whole surface (copy-paste model).
+[[interfaces]]
+from = ['web\.components\.ui.*', 'web\.components\.core.*']
+expose = [".*"]
+visibility = [
+  "web.pages.index",
+  "web.pages.bombadil",
+  "web.components.agent",
+  "web.components.ui",
+  "web.components.core",
+  "tests",
+]
+exclusive = true
+
+[[interfaces]]
+from = ['web\.components\.agent']
+expose = [
+  "command_block",
+  "feature_card",
+  "prompt_block",
+  "section",
+  "theme_toggle",
+  "tool_call",
+]
+visibility = ["web.pages.index", "web.pages.bombadil", "tests"]
+exclusive = true
+
+# Smoke tests are layer-peer entrypoints. They can reach
+# web.pages.index and web.components.agent directly because
+# layers are open (see `layers` above). Production modules cannot
+# accidentally import `tests/` because its `visibility = []` excludes
+# everything from the production module graph. pytest is not in
+# `depends_on_external` because [external].exclude above covers it
+# (likewise hypothesis);
+# reflex is listed because every reflex page factory invocation
+# imports it transitively.
+[[modules]]
+path = "tests"
+layer = "entrypoints"
+depends_on = [
+  "web.pages.index",
+  "web.pages.bombadil",
+  "web.components.agent",
+  "web.web",
+]
+depends_on_external = ["reflex"]
+visibility = []

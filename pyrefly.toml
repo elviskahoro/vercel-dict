@@ -1,0 +1,29 @@
+project-includes = ["rxconfig.py", "web", "deploy/modal"]
+# Vendored verbatim from elviskahoro/native (copy-paste model; see
+# web/components/NATIVE_LICENSE.md and the matching carve-outs in ruff.toml
+# and tach.toml). Excluded so the 0-error baseline holds without rewriting
+# upstream files on every sync.
+project-excludes = ["web/components/ui/**", "web/components/core/**"]
+python-version = "3.11"
+search-path = [".", "deploy/modal"]
+untyped-def-behavior = "check-and-infer-return-any"
+permissive-ignores = false
+use-ignore-files = true
+
+[errors]
+# Surface every opt-in check so new code cannot silently loosen typing.
+implicit-any = true
+implicit-import = true
+missing-override-decorator = true
+unannotated-attribute = true
+unannotated-parameter = true
+unannotated-return = true
+unused-ignore = true
+unused-coroutine = true
+unused-call-result = true
+explicit-any = true
+implicit-reexport = true
+redundant-condition = true
+unnecessary-comparison = true
+unreachable = true
+untyped-import = true
