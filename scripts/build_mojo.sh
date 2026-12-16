@@ -21,13 +21,14 @@ while :; do
   added=0
   for f in "${OUT}"/*.so; do
     for dep in $(ldd "${f}" | awk -v d="${LIBS}" 'index($3, d) == 1 {print $3}'); do
-      if [ ! -e "${OUT}/$(basename "${dep}")" ]; then
+      if [[ ! -e "${OUT}/$(basename "${dep}")" ]]; then
         cp "${dep}" "${OUT}/"
         added=1
       fi
     done
   done
-  [ "${added}" = 0 ] && break
+  [[ "${added}" = 0 ]] && break
 done
+# shellcheck disable=SC2016  # $ORIGIN is a literal RUNPATH token, not a shell variable
 for f in "${OUT}"/*.so; do "${VENV}/bin/patchelf" --set-rpath '$ORIGIN' "${f}"; done
 ls -l "${OUT}"/*.so

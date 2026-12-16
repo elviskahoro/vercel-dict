@@ -19,7 +19,8 @@ def build_mojo() -> None:
     if os.environ.get("VERCEL_DICT_BUILD_MOJO") != "1":
         return
     result = subprocess.run(  # noqa: S603  # fixed command, no user input
-        ["/bin/bash", str(ROOT / "scripts" / "build_mojo.sh")], check=False
+        ["/bin/bash", str(ROOT / "scripts" / "build_mojo.sh")],
+        check=False,
     )
     if result.returncode != 0:
         print(  # noqa: T201  # build log

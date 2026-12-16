@@ -1,6 +1,7 @@
 # ruff: noqa: INP001, T201  # standalone script
 """Benchmark dict_core: pure Python vs the Mojo extension. Prints a markdown table."""
 
+import importlib
 import os
 import random
 import sys
@@ -9,10 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "deploy" / "vercel"))
-from dict_core import (
-    _dict_core_mojo as mojo,  # needs sys.path above
-    _pure as py,
-)
+mojo = importlib.import_module("dict_core._dict_core_mojo")  # needs sys.path above
+py = importlib.import_module("dict_core._pure")
 
 
 MIN_BATCH_S = 0.001
@@ -37,7 +36,7 @@ def per_call(fn: Callable[..., object], *args: object, budget: float = 0.3) -> f
 
 def listing(n_keys: int, versions: int) -> list[str]:
     """Shuffled blob paths: ``versions`` timestamps for each of ``n_keys`` keys."""
-    rnd = random.Random(1)  # noqa: S311  # benchmark data, not crypto
+    rnd = random.Random(1)  # noqa: S311  # nosec B311  # benchmark data, not crypto
     keys = [f"{rnd.getrandbits(64):016x}" for _ in range(n_keys)]
     paths = [
         f"ns/{k}/{rnd.randrange(10**18, 2 * 10**18):020d}.bin"
@@ -58,12 +57,12 @@ def main() -> None:
             "blob_path",
             "blob_path",
             ("vercel-dict", "some-key", 1_700_000_000_000_000_000),
-        )
+        ),
     )
     for n in (16, 4096, 1 << 20):
         p = os.urandom(n)
         cases.append(
-            (f"encode_entry {n} B", "encode_entry", (1_700_000_000_000_000_000, p))
+            (f"encode_entry {n} B", "encode_entry", (1_700_000_000_000_000_000, p)),
         )
         framed = py.encode_entry(1_700_000_000_000_000_000, p)
         cases.append((f"decode_entry {n} B", "decode_entry", (framed,)))
@@ -73,7 +72,7 @@ def main() -> None:
                 f"newest_wins {keys * versions} paths",
                 "newest_wins",
                 (listing(keys, versions),),
-            )
+            ),
         )
     cases.append(("is_expired", "is_expired", (1, 5, 10)))
     print("| case | python us | mojo us | speedup |\n| --- | ---: | ---: | ---: |")

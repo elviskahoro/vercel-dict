@@ -66,7 +66,8 @@ def test_newest_wins_rules(impl: ModuleType) -> None:
 
 @pytest.mark.parametrize("impl", BACKENDS)
 @pytest.mark.parametrize(
-    "bad", [b"", b"VD1", b"XX1\x00" + bytes(8), b"VD1\x00\x80" + bytes(7)]
+    "bad",
+    [b"", b"VD1", b"XX1\x00" + bytes(8), b"VD1\x00\x80" + bytes(7)],
 )
 def test_decode_rejects_bad_frames(impl: ModuleType, bad: bytes) -> None:
     with pytest.raises(Exception):  # noqa: B017, PT011  # Mojo raises a generic error
